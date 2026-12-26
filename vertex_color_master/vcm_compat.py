@@ -26,7 +26,7 @@ This module abstracts Blender API differences across versions:
 - Blender 5.0+: Uses mesh.color_attributes API (vertex_colors removed)
 """
 
-from typing import Optional, Any, List, Tuple
+from typing import Optional, Any, Tuple
 import bpy
 
 # =============================================================================
@@ -136,25 +136,20 @@ def set_active_vcol(mesh: bpy.types.Mesh, vcol: Any) -> None:
         mesh.vertex_colors.active = vcol
 
 
-def create_vcol(mesh: bpy.types.Mesh, name: Optional[str] = None) -> Any:
+def create_vcol(mesh: bpy.types.Mesh, name: Optional[str] = None, domain: str = 'CORNER') -> Any:
     """
     Create a new vertex color layer on a mesh.
     
     Args:
         mesh: Blender mesh data
         name: Optional name for the layer
+        domain: Attribute domain ('CORNER' or 'POINT', used in Blender 3.2+)
     
     Returns:
         The newly created vertex color layer
     """
     if USE_COLOR_ATTRIBUTES:
-        # color_attributes.new(name, type, domain)
-        # type: 'FLOAT_COLOR' or 'BYTE_COLOR'
-        # domain: 'POINT' (per-vertex) or 'CORNER' (per-loop/face-corner)
-        if name:
-            return mesh.color_attributes.new(name=name, type='FLOAT_COLOR', domain='CORNER')
-        else:
-            return mesh.color_attributes.new(name="Color", type='FLOAT_COLOR', domain='CORNER')
+        return mesh.color_attributes.new(name=name or "Color", type='FLOAT_COLOR', domain=domain)
     else:
         if name:
             vcol = mesh.vertex_colors.new(name=name)
@@ -293,58 +288,39 @@ def set_auto_smooth(mesh: bpy.types.Mesh, enabled: bool) -> None:
         mesh.use_auto_smooth = enabled
 
 
-def has_auto_smooth(mesh: bpy.types.Mesh) -> bool:
-    """
-    Check if mesh has auto smooth enabled (deprecated in Blender 4.1+).
-    
-    Args:
-        mesh: Blender mesh data
-    
-    Returns:
-        True if auto smooth is enabled, False otherwise
-    """
-    if BLENDER_4_1:
-        return True  # Always smooth in 4.1+
-    return mesh.use_auto_smooth
-
-
 # =============================================================================
 # BMesh Color Layer Access
 # =============================================================================
 
-def get_bmesh_color_layer(bm: Any, vcol_name: Optional[str] = None):
+def get_bmesh_color_layer(bm: Any, vcol_name: Optional[str] = None, domain: str = 'CORNER'):
     """
     Get the active color layer from a BMesh.
     
     In Blender 3.2+, color attributes can be stored as either:
     - float_color: FLOAT_COLOR type (32-bit per channel)
     - color: BYTE_COLOR type (8-bit per channel)
-    
-    This function checks both layer types and returns the active or named layer.
+    and on either 'CORNER' (bm.loops) or 'POINT' (bm.verts) domain.
     
     Args:
         bm: BMesh object
         vcol_name: Optional name of specific layer to get
+        domain: Attribute domain ('CORNER' or 'POINT')
     
     Returns:
         Active color layer or None
     """
     if USE_COLOR_ATTRIBUTES:
-        # In Blender 3.2+, check float_color first (more common with new API)
-        # then fall back to byte color
+        layers = bm.verts.layers if domain == 'POINT' else bm.loops.layers
         if vcol_name:
-            # Get by name
-            if vcol_name in bm.loops.layers.float_color:
-                return bm.loops.layers.float_color[vcol_name]
-            if vcol_name in bm.loops.layers.color:
-                return bm.loops.layers.color[vcol_name]
+            if vcol_name in layers.float_color:
+                return layers.float_color[vcol_name]
+            if vcol_name in layers.color:
+                return layers.color[vcol_name]
         else:
-            # Get active layer - try float_color first
-            layer = bm.loops.layers.float_color.active
+            layer = layers.float_color.active
             if layer is not None:
                 return layer
-            # Fall back to byte color
-            layer = bm.loops.layers.color.active
+            layer = layers.color.active
             if layer is not None:
                 return layer
         return None
@@ -359,42 +335,21 @@ def get_bmesh_color_layer(bm: Any, vcol_name: Optional[str] = None):
 # Color Data Access Helpers
 # =============================================================================
 
-def get_vcol_data(vcol: Any):
-    """
-    Get the color data from a vertex color layer.
-    
-    In both APIs, the data is accessed via .data property.
-    
-    Args:
-        vcol: Vertex color layer
-    
-    Returns:
-        Color data collection
-    """
-    return vcol.data
-
-
-def get_loop_color(vcol: Any, loop_index: int) -> List[float]:
-    """
-    Get color at a specific loop index.
-    
-    Args:
-        vcol: Vertex color layer
-        loop_index: Index of the loop
-    
-    Returns:
-        Color as list [R, G, B, A]
-    """
-    return list(vcol.data[loop_index].color)
-
-
-def set_loop_color(vcol: Any, loop_index: int, color: List[float]) -> None:
-    """
-    Set color at a specific loop index.
-    
-    Args:
-        vcol: Vertex color layer
-        loop_index: Index of the loop
-        color: Color as list [R, G, B, A] or [R, G, B]
-    """
-    vcol.data[loop_index].color = color
+def get_paint_color_source(context: Any) -> Optional[Any]:
+    """Return the active color holder (UnifiedPaintSettings or Brush) for Vertex Paint."""
+    ts = getattr(context, "tool_settings", None)
+    if ts is None:
+        return None
+    vp = getattr(ts, "vertex_paint", None)
+    if vp is None:
+        return None
+    brush = getattr(vp, "brush", None)
+    ups = getattr(vp, "unified_paint_settings", None) or getattr(ts, "unified_paint_settings", None)
+    if ups is not None:
+        if brush is not None and hasattr(brush, "use_unified_color"):
+            use_unified = brush.use_unified_color
+        else:
+            use_unified = getattr(ups, "use_unified_color", False)
+        if use_unified:
+            return ups
+    return brush

@@ -21,8 +21,17 @@ import bpy
 from bpy.props import *
 from mathutils import Color
 from .vcm_globals import *
-from .vcm_helpers import rgb_to_luminosity, get_vcm_color_ramp_node
+from .vcm_helpers import (
+    get_isolated_channel_ids,
+    sync_colors_to_ramp,
+    read_ramp_endpoints,
+    reset_ramp_sync_state,
+    ensure_ramp_sync_timer,
+    stop_ramp_sync_timer,
+)
 from .vcm_compat import (
+    get_active_vcol,
+    get_paint_color_source,
     get_vertex_colors,
     has_vertex_colors,
     iter_vertex_colors,
@@ -32,7 +41,10 @@ from .vcm_compat import (
 class VertexColorMasterProperties(bpy.types.PropertyGroup):
 
     def update_active_channels(self, context):
-        if self.use_grayscale or not self.match_brush_to_active_channels:
+        obj = context.active_object
+        is_isolated = (obj is not None and obj.type == 'MESH'
+                       and get_isolated_channel_ids(get_active_vcol(obj.data)) is not None)
+        if self.brush_color_mode != 'COLOR' or is_isolated or not self.match_brush_to_active_channels:
             return None
 
         active_channels = self.active_channels
@@ -46,38 +58,42 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
         if blue_id in active_channels:
             draw_color[2] = 1.0
 
-        context.tool_settings.vertex_paint.brush.color = draw_color
+        brush = get_paint_color_source(context)
+        if brush is not None:
+            brush.color = draw_color
 
         return None
 
-    def update_use_gradient_color_ramp(self, context):
-        if self.use_gradient_color_ramp:
-            get_vcm_color_ramp_node(context, create=True)
+    def update_brush_color_mode(self, context):
+        src = get_paint_color_source(context)
+        obj = context.active_object
+        is_isolated = (obj is not None and obj.type == 'MESH'
+                       and get_isolated_channel_ids(get_active_vcol(obj.data)) is not None)
+        if is_isolated:
+            return None
+
+        if self.brush_color_mode == 'RAMP':
+            if src is not None:
+                sync_colors_to_ramp(context, src.color, src.secondary_color, create=True)
+            reset_ramp_sync_state(context)
+            ensure_ramp_sync_timer()
+        else:
+            stop_ramp_sync_timer()
+            if src is not None:
+                endpoints = read_ramp_endpoints(context)
+                if endpoints is not None:
+                    src.color, src.secondary_color = endpoints
+
         return None
 
     def update_brush_value_isolate(self, context):
-        brush = context.tool_settings.vertex_paint.brush
+        brush = get_paint_color_source(context)
+        if brush is None:
+            return None
         v1 = self.brush_value_isolate
         v2 = self.brush_secondary_value_isolate
         brush.color = Color((v1, v1, v1))
         brush.secondary_color = Color((v2, v2, v2))
-
-        return None
-
-    def toggle_grayscale(self, context):
-        brush = context.tool_settings.vertex_paint.brush
-
-        if self.use_grayscale:
-            self.brush_color = brush.color
-            self.brush_secondary_color = brush.secondary_color
-
-            v1 = self.brush_value_isolate
-            v2 = self.brush_secondary_value_isolate
-            brush.color = Color((v1, v1, v1))
-            brush.secondary_color = Color((v2, v2, v2))
-        else:
-            brush.color = self.brush_color
-            brush.secondary_color = self.brush_secondary_color
 
         return None
 
@@ -97,11 +113,14 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
         update=update_active_channels
     )
 
-    use_grayscale: BoolProperty(
-        name="Use Grayscale",
-        default=False,
-        description="Show grayscale values instead of RGB colors.",
-        update=toggle_grayscale
+    brush_color_mode: EnumProperty(
+        name="Color Mode",
+        items=(
+            ('COLOR', "Color", "Use primary and secondary RGB brush colors"),
+            ('RAMP', "Ramp", "Use multi-stop Color Ramp for gradients"),
+        ),
+        default='COLOR',
+        update=update_brush_color_mode,
     )
 
     # Used only to store the color between RGBA and isolate modes
@@ -136,6 +155,8 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
 
     def vcol_layer_items(self, context):
         obj = context.active_object
+        if obj is None or obj.type != 'MESH':
+            return []
         mesh = obj.data
 
         items = [] if not has_vertex_colors(mesh) else [
@@ -187,18 +208,6 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
     )
 
     # Panel expand/collapse state properties
-    panel_brush_expanded: BoolProperty(
-        name="Brush Settings",
-        default=True,
-        description="Expand brush settings panel"
-    )
-
-    panel_color_ops_expanded: BoolProperty(
-        name="Color Operations",
-        default=True,
-        description="Expand color operations panel"
-    )
-
     panel_data_transfer_expanded: BoolProperty(
         name="Data Transfer",
         default=False,
@@ -209,6 +218,12 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
         name="Misc Operations",
         default=False,
         description="Expand misc operations panel"
+    )
+
+    panel_brush_tools_expanded: BoolProperty(
+        name="Brush Tools",
+        default=False,
+        description="Expand brush blend modes, strength and quick fill"
     )
 
     panel_legacy_ops_expanded: BoolProperty(
@@ -223,9 +238,40 @@ class VertexColorMasterProperties(bpy.types.PropertyGroup):
         description="Expand color palette panel"
     )
 
-    use_gradient_color_ramp: BoolProperty(
-        name="Use Color Ramp",
+    panel_snapping_expanded: BoolProperty(
+        name="Snapping",
         default=False,
-        description="Use Color Ramp for gradient instead of Start/End colors",
-        update=update_use_gradient_color_ramp
+        description="Expand gradient snapping settings"
+    )
+
+    grad_snap_geometry_enabled: BoolProperty(
+        name="Geometry (Ctrl)",
+        default=False,
+        description="Snap gradient to mesh elements by default (Ctrl toggles while dragging)"
+    )
+
+    grad_snap_targets: EnumProperty(
+        name="Targets",
+        options={'ENUM_FLAG'},
+        items=(
+            ('VERTEX', "Verts", "Snap to face vertices"),
+            ('EDGE', "Edges", "Snap to edge midpoints"),
+            ('FACE', "Faces", "Snap to face centers"),
+        ),
+        default={'VERTEX'},
+        description="Mesh elements used by geometry snap"
+    )
+
+    grad_snap_angle_enabled: BoolProperty(
+        name="Angle (Shift)",
+        default=False,
+        description="Snap gradient angle by default (Shift toggles while dragging)"
+    )
+
+    grad_snap_angle_step: IntProperty(
+        name="Step (°)",
+        default=45,
+        min=1,
+        max=90,
+        description="Angle snap increment in degrees"
     )

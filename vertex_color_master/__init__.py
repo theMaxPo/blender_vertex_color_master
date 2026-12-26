@@ -44,14 +44,13 @@ bl_info = {
     "location": "Vertex Paint | View3D > VCM",
     "description": "Tools for manipulating vertex color data. Supports Blender 2.80 - 5.x",
     "warning": "",
-    "doc_url": "https://github.com/andyp123/blender_vertex_color_master",
-    "tracker_url": "https://github.com/andyp123/blender_vertex_color_master/issues",
+    "doc_url": "https://github.com/theMaxPo/blender_vertex_color_master",
+    "tracker_url": "https://github.com/theMaxPo/blender_vertex_color_master/issues",
     "category": "Paint",
 }
 
 classes = (
     vcm_main.VertexColorMasterProperties,
-    vcm_ops.VERTEXCOLORMASTER_OT_QuickFill,
     vcm_ops.VERTEXCOLORMASTER_OT_Fill,
     vcm_ops.VERTEXCOLORMASTER_OT_Invert,
     vcm_ops.VERTEXCOLORMASTER_OT_Posterize,
@@ -78,7 +77,16 @@ classes = (
     vcm_ops.VERTEXCOLORMASTER_OT_RandomizeMeshIslandColors,
     vcm_ops.VERTEXCOLORMASTER_OT_RandomizeMeshIslandColorsPerChannel,
     vcm_ops.VERTEXCOLORMASTER_OT_FlipBrushColors,
+    vcm_ops.VCM_RampStop,
+    vcm_ops.VCM_Point2D,
+    vcm_ops.VCM_Point3D,
     vcm_ops.VERTEXCOLORMASTER_OT_Gradient,
+    vcm_ops.VERTEXCOLORMASTER_OT_GradientFromSelection,
+    vcm_ops.VERTEXCOLORMASTER_OT_PolylineGradient,
+    vcm_ops.VERTEXCOLORMASTER_OT_Polyline3DGradient,
+    vcm_ops.VERTEXCOLORMASTER_OT_TriangleGradient,
+    vcm_ops.VERTEXCOLORMASTER_OT_ShapeGradient,
+    vcm_ops.VERTEXCOLORMASTER_OT_AmbientOcclusion,
     vcm_ops.VERTEXCOLORMASTER_OT_BlurChannel,
     vcm_menus.VERTEXCOLORMASTER_PT_MainPanel,
     vcm_menus.VERTEXCOLORMASTER_MT_PieMain,
@@ -109,8 +117,39 @@ def register():
         kmi = km.keymap_items.new('paint.vcm_brush_colors_flip', 'X', 'PRESS')
         kmi.active = True
         addon_keymaps.append((km, kmi))
+        # quick shortcuts for gradients and live fill
+        kmi = km.keymap_items.new('paint.vcm_gradient', 'G', 'PRESS', ctrl=True, shift=True)
+        kmi.properties.circular_gradient = False
+        kmi.active = True
+        addon_keymaps.append((km, kmi))
+        kmi = km.keymap_items.new('paint.vcm_gradient', 'G', 'PRESS', ctrl=True, alt=True)
+        kmi.properties.circular_gradient = True
+        kmi.active = True
+        addon_keymaps.append((km, kmi))
+        kmi = km.keymap_items.new('paint.vcm_live_fill', 'V', 'PRESS', shift=True)
+        kmi.active = True
+        addon_keymaps.append((km, kmi))
+
+    # register undo/redo/load sync handlers for Isolate mode brush colors
+    for h_list, fn in (
+        (bpy.app.handlers.undo_post, vcm_ops.vcm_undo_redo_sync_handler),
+        (bpy.app.handlers.redo_post, vcm_ops.vcm_undo_redo_sync_handler),
+        (bpy.app.handlers.load_post, vcm_ops.vcm_load_post_handler),
+    ):
+        if fn not in h_list:
+            h_list.append(fn)
+    vcm_ops.vcm_load_post_handler(None)
 
 def unregister():
+    vcm_helpers.stop_ramp_sync_timer()
+    for h_list, fn in (
+        (bpy.app.handlers.undo_post, vcm_ops.vcm_undo_redo_sync_handler),
+        (bpy.app.handlers.redo_post, vcm_ops.vcm_undo_redo_sync_handler),
+        (bpy.app.handlers.load_post, vcm_ops.vcm_load_post_handler),
+    ):
+        if fn in h_list:
+            h_list.remove(fn)
+
     # remove operators
     for c in reversed(classes):
         bpy.utils.unregister_class(c)

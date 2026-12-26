@@ -29,9 +29,22 @@ from .vcm_helpers import (
 )
 from .vcm_compat import (
     get_active_vcol,
+    get_paint_color_source,
     has_vertex_colors,
     get_pie_emboss_type,
 )
+
+
+def _draw_collapsible_box(layout, settings, prop, title):
+    expanded = getattr(settings, prop)
+    col = layout.column(align=True)
+    row = col.row(align=True)
+    row.alignment = 'LEFT'
+    row.prop(settings, prop,
+             text=title,
+             icon='TRIA_DOWN' if expanded else 'TRIA_RIGHT',
+             emboss=False)
+    return col if expanded else None
 
 
 class VERTEXCOLORMASTER_PT_MainPanel(bpy.types.Panel):
@@ -47,6 +60,8 @@ class VERTEXCOLORMASTER_PT_MainPanel(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
+        if obj is None or obj.type != 'MESH':
+            return
         settings = context.scene.vertex_color_master_settings
 
         if not get_active_vcol(obj.data):
@@ -65,51 +80,32 @@ class VERTEXCOLORMASTER_PT_MainPanel(bpy.types.Panel):
     def draw_standard_layout(self, context, obj, settings):
         layout = self.layout
 
-        # Brush Settings (Always visible)
         draw_brush_settings(context, layout, obj, settings)
-
-        # Color Operations (always visible)
         draw_active_channel_operations(context, layout, obj, settings)
 
-        # Color Palette (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_palette_expanded',
-                 icon='TRIA_DOWN' if settings.panel_palette_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Color Palette")
-        if settings.panel_palette_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_brush_tools_expanded', "Brush Tools")
+        if box:
+            draw_brush_tools(context, box, obj, settings)
+
+        box = _draw_collapsible_box(layout, settings, 'panel_palette_expanded', "Color Palette")
+        if box:
             draw_palette_settings(context, box, obj, settings)
 
-        # Data Transfer (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_data_transfer_expanded',
-                 icon='TRIA_DOWN' if settings.panel_data_transfer_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Data Transfer")
-        if settings.panel_data_transfer_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_data_transfer_expanded', "Data Transfer")
+        if box:
             draw_src_dst_operations(context, box, obj, settings)
 
-        # Legacy Operations (collapsible, hidden by default)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_legacy_ops_expanded',
-                 icon='TRIA_DOWN' if settings.panel_legacy_ops_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Other Tools")
-        if settings.panel_legacy_ops_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_legacy_ops_expanded', "Other Tools")
+        if box:
             draw_legacy_operations(context, box, obj, settings)
 
-        # Misc Operations (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_misc_expanded',
-                 icon='TRIA_DOWN' if settings.panel_misc_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Misc Operations")
-        if settings.panel_misc_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_misc_expanded', "Misc Operations")
+        if box:
             draw_misc_operations(context, box, obj, settings)
+
+        box = _draw_collapsible_box(layout, settings, 'panel_snapping_expanded', "Snapping")
+        if box:
+            draw_snapping_settings(box, settings)
 
 
     def draw_isolate_mode_layout(self, context, obj, vcol_id, channel_id, settings):
@@ -126,41 +122,28 @@ class VERTEXCOLORMASTER_PT_MainPanel(bpy.types.Panel):
         row.operator('paint.vcm_apply_isolated', text="Discard Changes").discard = True
         layout.separator()
 
-        # Brush Settings (Always visible)
         draw_brush_settings(context, layout, obj, settings, mode='ISOLATE')
-
-        # Color Operations (always visible)
         draw_active_channel_operations(context, layout, obj, settings, mode='ISOLATE')
 
-        # Color Palette (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_palette_expanded',
-                 icon='TRIA_DOWN' if settings.panel_palette_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Color Palette")
-        if settings.panel_palette_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_brush_tools_expanded', "Brush Tools")
+        if box:
+            draw_brush_tools(context, box, obj, settings, mode='ISOLATE')
+
+        box = _draw_collapsible_box(layout, settings, 'panel_palette_expanded', "Color Palette")
+        if box:
             draw_palette_settings(context, box, obj, settings)
 
-        # Legacy Operations (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_legacy_ops_expanded',
-                 icon='TRIA_DOWN' if settings.panel_legacy_ops_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Other Tools")
-        if settings.panel_legacy_ops_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_legacy_ops_expanded', "Other Tools")
+        if box:
             draw_legacy_operations(context, box, obj, settings, mode='ISOLATE')
 
-        # Misc Operations (collapsible)
-        box = layout.box()
-        row = box.row()
-        row.prop(settings, 'panel_misc_expanded',
-                 icon='TRIA_DOWN' if settings.panel_misc_expanded else 'TRIA_RIGHT',
-                 icon_only=True, emboss=False)
-        row.label(text="Misc Operations")
-        if settings.panel_misc_expanded:
+        box = _draw_collapsible_box(layout, settings, 'panel_misc_expanded', "Misc Operations")
+        if box:
             draw_misc_operations(context, box, obj, settings, mode='ISOLATE')
+
+        box = _draw_collapsible_box(layout, settings, 'panel_snapping_expanded', "Snapping")
+        if box:
+            draw_snapping_settings(box, settings)
 
 
 class VERTEXCOLORMASTER_MT_PieMain(Menu):
@@ -184,67 +167,123 @@ class VERTEXCOLORMASTER_MT_PieMain(Menu):
         pie = layout.menu_pie()
 
         # need container layouts for each pie direction (L,R,B,T,TL,TR,BL,BR order)
-        col = pie.column() # Left
+        col = pie.column() # Left (W)
         draw_brush_settings(context, col, obj, settings, mode, pie=True)
-        # col.separator()
-        col = pie.column() # Right
-        
+        draw_brush_tools(context, col, obj, settings, mode, pie=True)
+
+        col = pie.column() # Right (E)
         row = col.row()
         row.emboss = get_pie_emboss_type()
-        row.label(text="Misc Operations")
-        
-        col.operator('paint.vcm_live_fill', text='Fill')
-        col.operator('paint.vcm_adjust_hsv', text='HSV')
-        col.operator('paint.vcm_color_balance', text='Balance')
-        col.operator('paint.vcm_exposure', text='Exposure')
-        col.operator('paint.vcm_contrast', text='Contrast')
+        if isolate is None:
+            row.label(text="Color Adjustments")
+            col.operator('paint.vcm_live_fill', text='Fill')
+            col.operator('paint.vcm_adjust_hsv', text='HSV')
+            col.operator('paint.vcm_color_balance', text='Balance')
+            col.operator('paint.vcm_exposure', text='Exposure')
+            col.operator('paint.vcm_contrast', text='Contrast')
+            col.operator('paint.vcm_vibrance', text='Vibrance')
+            col.operator('paint.vcm_levels', text='Levels')
+        else:
+            row.label(text="Channel Ops")
+            col.operator('paint.vcm_live_fill', text='Fill')
+            col.operator('paint.vcm_fill', text='Clear').value = 0.0
+            col.operator('paint.vertex_color_invert', text='Invert')
+            col.operator('paint.vcm_blur_channel', text='Blur Channel')
+            col.operator('paint.vcm_levels', text='Levels')
+            col.operator('paint.vcm_contrast', text='Contrast')
+            col.operator('paint.vcm_exposure', text='Exposure')
 
-        col = pie.column() # Bottom
-        
-        col = pie.column() # Top
+        col = pie.column() # Bottom (S)
+        row = col.row()
+        row.emboss = get_pie_emboss_type()
+        row.label(text="Quick Ops")
+        if isolate is None:
+            col.operator('paint.vcm_invert', text='Invert')
+            col.operator('paint.vcm_posterize', text='Posterize')
+            col.operator('paint.vcm_remap', text='Remap')
+            col.operator('paint.vcm_randomize_mesh_island_colors', text='Islands')
+            col.operator('paint.vertex_color_dirt', text='Dirty Colors')
+        else:
+            col.operator('paint.vcm_posterize', text='Posterize')
+            col.operator('paint.vcm_remap', text='Remap')
+            col.operator('paint.vcm_randomize_mesh_island_colors', text='Islands')
+
+        col = pie.column() # Top (N)
         if isolate is None:
             row = col.row()
-            # row.alignment = 'CENTER'
             row.emboss = get_pie_emboss_type()
             row.label(text="Gradients")
             col.operator('paint.vcm_gradient', text="Linear Gradient").circular_gradient = False
             col.operator('paint.vcm_gradient', text="Circular Gradient").circular_gradient = True
+            col.operator('paint.vcm_gradient_from_selection', text="Selection Gradient")
         else:
             row = col.row()
             row.emboss = get_pie_emboss_type()
-            row.label(text="Isolated '{0}.{1}'".format(isolate[0], isolate[1]))            
+            row.label(text="Isolated '{0}.{1}'".format(isolate[0], isolate[1]))
             row = col.row(align=True)
-            row.operator('paint.vcm_apply_isolated', text="Apply Changes").discard = False
-            row.operator('paint.vcm_apply_isolated', text="Discard Changes").discard = True
+            row.operator('paint.vcm_apply_isolated', text="Apply").discard = False
+            row.operator('paint.vcm_apply_isolated', text="Discard").discard = True
+            col.operator('paint.vcm_gradient', text="Linear Gradient").circular_gradient = False
+            col.operator('paint.vcm_gradient', text="Circular Gradient").circular_gradient = True
+            col.operator('paint.vcm_gradient_from_selection', text="Selection Gradient")
+
+        if isolate is None:
+            col = pie.column() # Top-Left (NW)
+            row = col.row()
+            row.emboss = get_pie_emboss_type()
+            row.label(text="Isolate Channel")
+            row = col.row(align=True)
+            row.operator('paint.vcm_isolate_channel', text="R").src_channel_id = red_id
+            row.operator('paint.vcm_isolate_channel', text="G").src_channel_id = green_id
+            row.operator('paint.vcm_isolate_channel', text="B").src_channel_id = blue_id
+            row.operator('paint.vcm_isolate_channel', text="A").src_channel_id = alpha_id
 
 
 # Menu functions for drawing sub-panels
 def draw_brush_settings(context, layout, obj, settings, mode='STANDARD', pie=False):
-    brush = context.tool_settings.vertex_paint.brush
+    brush = get_paint_color_source(context)
     col = layout.column()
-    row = col.row()
-    if pie:
-        row.emboss = get_pie_emboss_type()
-    row.label(text="Brush Settings")
 
-    if mode == 'STANDARD' and not pie:
-        row = col.row(align=False)
-        row.prop(settings, 'use_grayscale')
-        row = col.row(align=False)
-        row.prop(settings, 'match_brush_to_active_channels')
+    if mode == 'STANDARD':
+        row = col.row(align=True)
+        row.prop(settings, 'brush_color_mode', expand=True)
 
-    if mode != 'STANDARD' or settings.use_grayscale:
+    if mode == 'STANDARD' and not pie and settings.brush_color_mode == 'RAMP':
+        ramp_node = get_vcm_color_ramp_node(context, create=False)
+        if ramp_node:
+            col.template_color_ramp(ramp_node, "color_ramp", expand=True)
+    elif mode != 'STANDARD':
         row = col.row(align=True)
         row.prop(settings, 'brush_value_isolate', text="F", slider=True)
         row.prop(settings, 'brush_secondary_value_isolate', text="B", slider=True)
         row.separator()
         row.operator('paint.vcm_brush_colors_flip', text="", icon='FILE_REFRESH')
-    else:
+    elif brush is not None:
         row = col.row(align=True)
         row.prop(brush, 'color', text="")
         row.prop(brush, 'secondary_color', text="")
         row.separator()
         row.operator('paint.vcm_brush_colors_flip', text="", icon='FILE_REFRESH')
+
+
+def draw_brush_tools(context, layout, obj, settings, mode='STANDARD', pie=False):
+    vp = context.tool_settings.vertex_paint
+    if not vp:
+        return
+    brush = vp.brush
+    col = layout.column(align=True)
+    if brush is not None:
+        row = col.row(align=True)
+        row.prop(brush, 'strength', text="Strength")
+    row = col.row(align=True)
+    row.operator('paint.vcm_edit_brush_settings', text="Mix").blend_mode = 'MIX'
+    row.operator('paint.vcm_edit_brush_settings', text="Add").blend_mode = 'ADD'
+    row.operator('paint.vcm_edit_brush_settings', text="Sub").blend_mode = 'SUB'
+    row.operator('paint.vcm_edit_brush_settings', text="Blur").blend_mode = 'BLUR'
+    if not pie:
+        row = col.row(align=True)
+        label = "Fill With Value" if mode != 'STANDARD' else "Fill With Color"
+        row.operator('paint.vertex_color_set', text=label)
 
 
 
@@ -259,6 +298,8 @@ def draw_active_channel_operations(context, layout, obj, settings, mode='STANDAR
 
 
     col = layout.column(align=True)
+    if not pie:
+        col.label(text="Color")
     
     # Live Fill
     row = col.row(align=True)
@@ -267,31 +308,18 @@ def draw_active_channel_operations(context, layout, obj, settings, mode='STANDAR
     # Color adjustment operators
     row = col.row(align=True)
     row.operator('paint.vcm_adjust_hsv', text='HSV')
-    row.operator('paint.vcm_color_balance', text='Balance')
     row.operator('paint.vcm_exposure', text='Exposure')
-    
-    # Additional color tools
-    row = col.row(align=True)
     row.operator('paint.vcm_contrast', text='Contrast')
-    row.operator('paint.vcm_vibrance', text='Vibrance')
-    row.operator('paint.vcm_levels', text='Levels')
-
-    # Color Ramp
-    col = layout.column(align=True)
-    row = col.row()
-    row.prop(settings, 'use_gradient_color_ramp', text="Use Color Ramp")
-    
-    if settings.use_gradient_color_ramp:
-        # Don't create in draw, only check
-        ramp_node = get_vcm_color_ramp_node(context, create=False)
-        if ramp_node:
-            layout.template_color_ramp(ramp_node, "color_ramp", expand=True)
 
     col = layout.column(align=True)
+    if not pie:
+        col.label(text="Gradients")
     row = col.row(align=True)
     row.operator('paint.vcm_gradient', text="Linear Gradient").circular_gradient = False
     row = col.row(align=True)
     row.operator('paint.vcm_gradient', text="Circular Gradient").circular_gradient = True
+    row = col.row(align=True)
+    row.operator('paint.vcm_gradient_from_selection', text="Selection Gradient")
 
 
 def draw_palette_settings(context, layout, obj, settings):
@@ -317,6 +345,8 @@ def draw_legacy_operations(context, layout, obj, settings, mode='STANDARD'):
         row = col.row(align=True)
         row.prop(settings, 'active_channels', expand=True)
         row = col.row(align=True)
+        row.prop(settings, 'match_brush_to_active_channels')
+        row = col.row(align=True)
 
         can_isolate = len(settings.active_channels) == 1
         iso_channel_id = 'R'
@@ -330,6 +360,13 @@ def draw_legacy_operations(context, layout, obj, settings, mode='STANDARD'):
         row.enabled = can_isolate
 
     col = layout.column(align=True)
+    col.label(text="Tools")
+
+    row = col.row(align=True)
+    if mode == 'STANDARD':
+        row.operator('paint.vcm_color_balance', text='Balance')
+        row.operator('paint.vcm_vibrance', text='Vibrance')
+    row.operator('paint.vcm_levels', text='Levels')
 
     row = col.row(align=True)
     row.operator('paint.vcm_fill', text='Old Fill').value = 1.0
@@ -348,10 +385,12 @@ def draw_legacy_operations(context, layout, obj, settings, mode='STANDARD'):
 
     # Affect Alpha option
     if mode == 'STANDARD':
-        brush = context.tool_settings.vertex_paint.brush
-        col = layout.column(align=True)
-        row = col.row(align=True)
-        row.prop(brush, 'use_alpha', text="Affect Alpha")
+        vp = context.tool_settings.vertex_paint
+        brush = vp.brush if vp else None
+        if brush is not None:
+            col = layout.column(align=True)
+            row = col.row(align=True)
+            row.prop(brush, 'use_alpha', text="Affect Alpha")
 
 
 def draw_src_dst_operations(context, layout, obj, settings):
@@ -447,4 +486,23 @@ def draw_misc_operations(context, layout, obj, settings, mode='STANDARD', pie=Fa
     row.operator('paint.vertex_color_brightness_contrast', text="Brightness/Contrast")
     row = col.row(align=True)
     row.operator('paint.vertex_color_dirt', text="Dirty Vertex Colors")
+    row = col.row(align=True)
+    row.operator('paint.vcm_ambient_occlusion', text="Ambient Occlusion")
+    row = col.row(align=True)
+    row.operator('paint.vcm_polyline_gradient', text="Polyline")
+    row.operator('paint.vcm_polyline_3d_gradient', text="Polyline 3D")
+    row = col.row(align=True)
+    row.operator('paint.vcm_triangle_gradient', text="3-Point")
+    row.operator('paint.vcm_shape_gradient', text="Shape / Auto")
+
+
+def draw_snapping_settings(layout, settings):
+    col = layout.column(align=True)
+    col.prop(settings, 'grad_snap_geometry_enabled')
+    row = col.row(align=True)
+    row.prop(settings, 'grad_snap_targets', expand=True)
+    col.separator()
+    row = col.row(align=True)
+    row.prop(settings, 'grad_snap_angle_enabled')
+    row.prop(settings, 'grad_snap_angle_step', slider=True)
 
